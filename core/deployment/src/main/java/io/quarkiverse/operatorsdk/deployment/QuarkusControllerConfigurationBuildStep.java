@@ -203,7 +203,8 @@ class QuarkusControllerConfigurationBuildStep {
             }
 
             // deal with informer configuration
-            Class<? extends Retry> retryClass = GenericRetry.class;
+            final var retryClass = ConfigurationUtils.annotationValueOrDefault(controllerAnnotation,
+                    "retry", av -> loadClass(av.asClass().name().toString(), Retry.class), () -> GenericRetry.class);
             final var informerConfigAnnotation = ConfigurationUtils.annotationValueOrDefault(controllerAnnotation,
                     "informer", AnnotationValue::asNested, NULL_ANNOTATION_SUPPLIER);
             if (informerConfigAnnotation != null) {
@@ -217,8 +218,6 @@ class QuarkusControllerConfigurationBuildStep {
                 genericFilter = ConfigurationUtils.instantiateImplementationClass(
                         informerConfigAnnotation, "genericFilter", GenericFilter.class, GenericFilter.class,
                         true, index);
-                retryClass = ConfigurationUtils.annotationValueOrDefault(informerConfigAnnotation,
-                        "retry", av -> loadClass(av.asClass().name().toString(), Retry.class), () -> GenericRetry.class);
                 nullableInformerListLimit = ConfigurationUtils.annotationValueOrDefault(
                         informerConfigAnnotation, "informerListLimit", AnnotationValue::asLong,
                         () -> null);
@@ -368,23 +367,21 @@ class QuarkusControllerConfigurationBuildStep {
     private static <T> T configureIfNeeded(Class<? extends Reconciler> reconcilerClass,
             Class<? extends Annotation> configurationClass,
             Class<T> configurableClass) {
-        if (configurationClass != null) {
-            final var maybeConfigurable = ClassLoadingUtils.instantiate(configurableClass);
-            if (maybeConfigurable instanceof AnnotationConfigurable configurable) {
-                var annotation = reconcilerClass.getAnnotation(configurationClass);
-                if (annotation != null) {
-                    if (!DefaultRateLimiter.class.equals(configurableClass) && !GenericRetry.class.equals(configurableClass)) {
-                        log.warnf(
-                                "Make sure %s (configured by %s) follows the rules for bytecode recording (https://quarkus.io/guides/writing-extensions#bytecode-recording-2) to ensure your configuration is taken into account.",
-                                configurableClass.getName(),
-                                configurationClass.getName());
-                    }
-                    configurable.initFrom(annotation);
+        // always instantiate the requested implementation, even if it's not configured via an annotation
+        final var maybeConfigurable = ClassLoadingUtils.instantiate(configurableClass);
+        if (configurationClass != null && maybeConfigurable instanceof AnnotationConfigurable configurable) {
+            var annotation = reconcilerClass.getAnnotation(configurationClass);
+            if (annotation != null) {
+                if (!DefaultRateLimiter.class.equals(configurableClass) && !GenericRetry.class.equals(configurableClass)) {
+                    log.warnf(
+                            "Make sure %s (configured by %s) follows the rules for bytecode recording (https://quarkus.io/guides/writing-extensions#bytecode-recording-2) to ensure your configuration is taken into account.",
+                            configurableClass.getName(),
+                            configurationClass.getName());
                 }
+                configurable.initFrom(annotation);
             }
-            return maybeConfigurable;
         }
-        return null;
+        return maybeConfigurable;
     }
 
     private static <R extends HasMetadata> void initializeWorkflowIfNeeded(
