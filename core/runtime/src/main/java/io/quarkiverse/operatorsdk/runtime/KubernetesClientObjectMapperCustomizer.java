@@ -2,16 +2,15 @@ package io.quarkiverse.operatorsdk.runtime;
 
 import jakarta.inject.Singleton;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import io.quarkus.kubernetes.client.KubernetesClientJsonMapperBuilderCustomizer;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 @Singleton
-public class KubernetesClientObjectMapperCustomizer implements
-        io.quarkus.kubernetes.client.KubernetesClientObjectMapperCustomizer {
+public class KubernetesClientObjectMapperCustomizer implements KubernetesClientJsonMapperBuilderCustomizer {
 
     @Override
-    public void customize(ObjectMapper mapper) {
-        // disable failure on empty beans
-        mapper.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+    public void customize(JsonMapper.Builder builder) {
+        builder.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
     }
 }
