@@ -23,11 +23,13 @@ public class QuarkusInformerConfiguration<R extends HasMetadata> extends Informe
             OnAddFilter<? super R> onAddFilter,
             OnUpdateFilter<? super R> onUpdateFilter, OnDeleteFilter<? super R> onDeleteFilter,
             GenericFilter<? super R> genericFilter, ItemStore<R> itemStore, Long informerListLimit,
-            QuarkusFieldSelector fieldSelector, boolean comparableResourceVersions) {
+            QuarkusFieldSelector fieldSelector, boolean comparableResourceVersions,
+            boolean withoutNamespaceIndex) {
         super(resourceClass, resourceGroupVersionKind, name, namespaces, followControllerNamespaceChanges, labelSelector,
                 shardSelector, onAddFilter,
                 onUpdateFilter,
                 onDeleteFilter, genericFilter, itemStore, informerListLimit, fieldSelector, comparableResourceVersions,
+                withoutNamespaceIndex,
                 // hardcode this value for now as it will probably move away with a future FKC update
                 Constants.DEFAULT_GHOST_RESOURCE_CHECK_INTERVAL);
     }
@@ -47,7 +49,8 @@ public class QuarkusInformerConfiguration<R extends HasMetadata> extends Informe
                 config.getItemStore(),
                 config.getInformerListLimit(),
                 config.getFieldSelector() == null ? null : new QuarkusFieldSelector(config.getFieldSelector()),
-                config.isComparableResourceVersions());
+                config.isComparableResourceVersions(),
+                config.isWithoutNamespaceIndex());
     }
 
     private static Set<String> sanitizeNamespaces(Set<String> namespaces) {

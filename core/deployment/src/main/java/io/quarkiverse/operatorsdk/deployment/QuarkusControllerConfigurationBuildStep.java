@@ -1,5 +1,6 @@
 package io.quarkiverse.operatorsdk.deployment;
 
+import static io.javaoperatorsdk.operator.api.reconciler.Constants.DEFAULT_WITHOUT_NAMESPACE_INDEX;
 import static io.quarkiverse.operatorsdk.common.ClassLoadingUtils.loadClass;
 import static io.quarkiverse.operatorsdk.common.Constants.*;
 
@@ -183,6 +184,7 @@ class QuarkusControllerConfigurationBuildStep {
         boolean triggerReconcilerOnAllEvents = false;
         boolean followControllerNamespaceChanges = true;
         boolean comparableResourceVersions = true;
+        boolean withoutNamespaceIndex = DEFAULT_WITHOUT_NAMESPACE_INDEX;
         FieldSelector fieldSelector = null;
         if (controllerAnnotation != null) {
             final var intervalFromAnnotation = ConfigurationUtils.annotationValueOrDefault(
@@ -245,6 +247,9 @@ class QuarkusControllerConfigurationBuildStep {
 
                 comparableResourceVersions = ConfigurationUtils.annotationValueOrDefault(informerConfigAnnotation,
                         "comparableResourceVersions", AnnotationValue::asBoolean, () -> true);
+
+                withoutNamespaceIndex = ConfigurationUtils.annotationValueOrDefault(informerConfigAnnotation,
+                        "withoutNamespaceIndex", AnnotationValue::asBoolean, () -> DEFAULT_WITHOUT_NAMESPACE_INDEX);
 
                 final var fieldSelAnn = informerConfigAnnotation.value("fieldSelector");
                 if (fieldSelAnn != null) {
@@ -322,6 +327,7 @@ class QuarkusControllerConfigurationBuildStep {
                 .withInformerListLimit(nullableInformerListLimit)
                 .withFieldSelector(fieldSelector)
                 .withComparableResourceVersions(comparableResourceVersions)
+                .withoutNamespaceIndex(withoutNamespaceIndex)
                 .buildForController();
         final var informerConfig = new QuarkusInformerConfiguration(informerConfiguration);
 
