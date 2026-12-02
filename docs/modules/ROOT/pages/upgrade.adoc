@@ -1,8 +1,45 @@
-= Upgrading from 6.x to 7.0
+= Upgrade guide
 
-== Removed deprecated code
+== Upgrading from 7.x to 8.0
+
+QOSDK 8.0 is based on Quarkus 4, Fabric8 Kubernetes Client 8, Jackson 3 and Java Operator SDK 5.7. Please also check the Quarkus 4.0 migration guide.
+
+=== Java 21 required
+
+- Java 21 is now the minimum supported version, as required by Quarkus 4
+
+=== Removed deprecated code
+
+- The v1 CRD generator has been removed, since Fabric8 Kubernetes Client 8 no longer provides it. The v2 generator is now always used and the `quarkus.operator-sdk.crd.use-deprecated-v1-crd-generator` property has been removed
+
+=== Jackson 3
+
+- The Kubernetes client now uses Jackson 3 (`tools.jackson.*` packages). Jackson annotations (`com.fasterxml.jackson.annotation.*`) keep their package and don't need any change
+- `io.quarkus.kubernetes.client.KubernetesClientObjectMapperCustomizer` has been replaced in Quarkus by `io.quarkus.kubernetes.client.KubernetesClientJsonMapperBuilderCustomizer`, which customizes a `tools.jackson.databind.json.JsonMapper.Builder` instead of an `ObjectMapper`:
++
+[source,java]
+----
+@Singleton
+public class MyCustomizer implements KubernetesClientJsonMapperBuilderCustomizer {
+    @Override
+    public void customize(JsonMapper.Builder builder) {
+        builder.addMixIn(MyStatus.class, MyMixIn.class);
+    }
+}
+----
+
+=== Native builds
+
+- `quarkus.package.type=native` has been removed from Quarkus, use `quarkus.native.enabled=true` instead
+
+=== New features
+
+- `@Informer(withoutNamespaceIndex = true)`, introduced in Java Operator SDK 5.7, is now supported
+
+== Upgrading from 6.x to 7.0
+
+=== Removed deprecated code
 
 - `KubernetesClientSerializationCustomer` has been removed, use `io.quarkus.kubernetes.client.KubernetesClientObjectMapperCustomizer` from Quarkus instead
 - `BundleGenerationConfiguration.packageName` and associated property (`quarkus.operator-sdk.bundle.package-name`) have been removed, use `CSVMetadata.bundleName` instead
 - `SharedCSVMetadata` and `CSVMetadata` from `quarkus-operator-sdk-bundle-generator` annotations that got moved to `quarkus-operator-sdk-annotations` module for better reuse
-
