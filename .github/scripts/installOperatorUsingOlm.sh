@@ -31,8 +31,44 @@ catalog_name="$NAME"-catalog
 docker build -t "$BUNDLE_IMAGE" -f target/bundle/"$bundle_name"/bundle.Dockerfile target/bundle/"$bundle_name"
 copy_image_to_registry "$BUNDLE_IMAGE"
 
-# Build Catalog image
-opm index add --bundles "$BUNDLE_IMAGE" --tag "$CATALOG_IMAGE" --build-tool docker --use-http
+# Build Catalog image as a file-based catalog (FBC), SQLite-based catalogs (`opm index add`) being deprecated
+# See https://olm.operatorframework.io/docs/tasks/creating-a-catalog/
+channel=alpha
+catalog_build_dir=target/catalog-build
+catalog_dir="$catalog_build_dir"/catalog
+rm -rf "$catalog_build_dir"
+mkdir -p "$catalog_dir"
+
+# Render the bundle image as an olm.bundle blob, from which we extract the package and CSV names
+if ! bundle_blob=$(opm render "$BUNDLE_IMAGE" --use-http --output json); then
+  echo "Couldn't render bundle image $BUNDLE_IMAGE"
+  exit 1
+fi
+package_name=$(echo "$bundle_blob" | jq -r '.package')
+csv_name=$(echo "$bundle_blob" | jq -r '.name')
+
+# The catalog is made of the package, its bundle(s) and the channel(s) linking them
+{
+  opm init "$package_name" --default-channel="$channel" --output json
+  echo "$bundle_blob"
+  jq -n --arg package "$package_name" --arg channel "$channel" --arg csv "$csv_name" \
+    '{schema: "olm.channel", package: $package, name: $channel, entries: [{name: $csv}]}'
+} > "$catalog_dir"/catalog.json
+
+if ! opm validate "$catalog_dir"; then
+  echo "Invalid catalog at $catalog_dir"
+  exit 1
+fi
+
+cat <<EOF > "$catalog_build_dir"/catalog.Dockerfile
+FROM quay.io/operator-framework/opm:latest
+ENTRYPOINT ["/bin/opm"]
+CMD ["serve", "/configs", "--cache-dir=/tmp/cache"]
+ADD catalog /configs
+RUN ["/bin/opm", "serve", "/configs", "--cache-dir=/tmp/cache", "--cache-only"]
+LABEL operators.operatorframework.io.index.configs.v1=/configs
+EOF
+docker build -t "$CATALOG_IMAGE" -f "$catalog_build_dir"/catalog.Dockerfile "$catalog_build_dir" || exit 1
 copy_image_to_registry "$CATALOG_IMAGE"
 
 # Create OLM catalog resource

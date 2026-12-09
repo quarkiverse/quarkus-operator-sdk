@@ -97,14 +97,34 @@ For example, if we want to name our bundle image as `joke-manifest-bundle`, our 
 
 OLM uses catalogs to discover and install Operators and their dependencies. So, a catalog is similar to a repository of operators and their associated versions that can be installed on a cluster. Moreover, the catalog is also a container image that contains a collection of bundles and channels. Therefore, we'd need to create a new catalog (or update an existing one if you're already have one), build/push the catalog image and then install it on our cluster.
 
-So far, we have already built the Operator bundle image at `$JOKE_BUNDLE_IMAGE` (see above) and next, we need to add this Operator bundle image into our catalog. For doing this, we'll use the `olm` tool as follows:
+So far, we have already built the Operator bundle image at `$JOKE_BUNDLE_IMAGE` (see above) and next, we need to add this Operator bundle image into our catalog. For doing this, we'll use the [`opm`](https://github.com/operator-framework/operator-registry/releases) tool to create a [file-based catalog](https://olm.operatorframework.io/docs/reference/file-based-catalogs/), which is a directory of plain text files describing the package, its bundles and the channels linking them (SQLite-based catalogs, as created by `opm index add`, are deprecated):
 
 ```shell
 CATALOG_IMAGE=<catalog container registry>/<catalog container registry namespace>/<catalog name>:<tag>
-opm index add \
-    --bundles $JOKE_BUNDLE_IMAGE \
-    --tag $CATALOG_IMAGE \
-    --build-tool docker
+mkdir -p catalog/joke-operator
+
+# Declare the package, the name being the `bundleName` specified with `@CSVMetadata`
+opm init joke-operator --default-channel=alpha --output yaml > catalog/joke-operator/catalog.yaml
+
+# Add the bundle to the catalog
+opm render $JOKE_BUNDLE_IMAGE --output yaml >> catalog/joke-operator/catalog.yaml
+
+# Add the bundle to the `alpha` channel, the entry name being the name of the generated CSV
+cat <<EOF >> catalog/joke-operator/catalog.yaml
+---
+schema: olm.channel
+package: joke-operator
+name: alpha
+entries:
+  - name: <CSV name, i.e. the value of the 'name' field of the 'olm.bundle' entry rendered above>
+EOF
+
+# Check that the catalog is valid
+opm validate catalog
+
+# Generate the `catalog.Dockerfile` file, then build and push the catalog image
+opm generate dockerfile catalog
+docker build -t $CATALOG_IMAGE -f catalog.Dockerfile .
 docker push $CATALOG_IMAGE
 ```
 
@@ -112,7 +132,12 @@ For example, if our catalog name is `joke-catalog`, our container registry for t
 
 ---
 **NOTE**
-If you're using an insecure registry, you'd need to append the argument `--skip-tls` to the `opm index` command.
+If you're using an insecure registry, you'd need to append the argument `--skip-tls-verify` (or `--use-http` for a plain HTTP registry) to the `opm render` command.
+---
+
+---
+**NOTE**
+Find more information about creating and updating catalogs in [this link](https://olm.operatorframework.io/docs/tasks/creating-a-catalog/).
 ---
 
 Once we have our catalog image built and pushed at `$CATALOG_IMAGE` image, we need to install it on our cluster using the `CatalogSource` resource by doing the next command:
@@ -154,7 +179,7 @@ metadata:
   namespace: <Kubernetes namespace where the Joke operator will be installed>
 spec:
   channel: alpha
-  name: joke
+  name: joke-operator
   source: joke-catalog-source
   sourceNamespace: operators
 EOF
