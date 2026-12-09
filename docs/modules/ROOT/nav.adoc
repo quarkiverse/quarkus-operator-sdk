@@ -1,5 +1,6 @@
 * xref:index.adoc[Quarkus Operator SDK (QOSDK)]
 * xref:informers.adoc[Configuring informers]
+* xref:leader-election.adoc[Leader election]
 * xref:deploy-with-kubernetes-deployment.adoc[Deploying with a Kubernetes Deployment]
 * xref:deploy-with-olm.adoc[Deploying with OLM]
 * xref:deploy-with-helm.adoc[Deploying with Helm]

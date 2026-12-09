@@ -1,0 +1,84 @@
+= Leader election
+
+include::./includes/attributes.adoc[]
+
+When several replicas of an operator are running, https://javaoperatorsdk.io/docs/documentation/features/#leader-election[leader election] ensures that only one of them, the leader, reconciles resources while the others stand by.
+JOSDK implements it using a Kubernetes `Lease`.
+
+== Activating leader election
+
+Leader election is activated by providing a `LeaderElectionConfiguration` CDI bean, which QOSDK automatically picks up:
+
+[source,java]
+----
+@Singleton
+public class MyLeaderElectionConfiguration extends LeaderElectionConfiguration {
+
+    public MyLeaderElectionConfiguration() {
+        super("my-operator-lease");
+    }
+}
+----
+
+Alternatively, the configuration can be set by implementing `ConfigurationServiceCustomizer` and calling `withLeaderElectionConfiguration` on the provided `ConfigurationServiceOverrider`.
+
+[NOTE]
+====
+Leader election is only activated for the profiles listed in the `quarkus.operator-sdk.activate-leader-election-for-profiles` build time property, which defaults to `prod`.
+In particular, it is *not* active in dev mode or during tests by default, so the leader callbacks described below are never called there.
+====
+
+The operator's `ServiceAccount` needs the `get`, `create` and `update` permissions on `leases` in the `coordination.k8s.io` API group, otherwise the operator fails to start.
+QOSDK does not generate that rule, but you can add it by annotating one of your reconcilers:
+
+[source,java]
+----
+@RBACRule(apiGroups = "coordination.k8s.io", resources = "leases", verbs = { "get", "create", "update" })
+----
+
+== Knowing whether the current instance is the leader
+
+Neither JOSDK nor QOSDK currently expose whether the current instance is the leader.
+If code that is not a reconciler needs this information, for example to only run some logic on the leader, you can record it using `LeaderCallbacks`, which are called when the instance starts or stops leading and when a new leader is elected:
+
+[source,java]
+----
+@Singleton
+public class LeaderInfo {
+
+    private final AtomicBoolean leader = new AtomicBoolean();
+
+    public boolean isLeader() {
+        return leader.get();
+    }
+
+    @Produces
+    @Singleton
+    LeaderElectionConfiguration leaderElectionConfiguration() {
+        return LeaderElectionConfigurationBuilder.aLeaderElectionConfiguration("my-operator-lease")
+                .withLeaderCallbacks(new LeaderCallbacks(
+                        () -> leader.set(true), // this instance started leading
+                        () -> leader.set(false), // this instance stopped leading
+                        newLeaderIdentity -> {
+                        }))
+                .build();
+    }
+}
+----
+
+`LeaderInfo` can then be injected wherever needed:
+
+[source,java]
+----
+@Inject
+LeaderInfo leaderInfo;
+
+void doSomething() {
+    if (leaderInfo.isLeader()) {
+        // only executed on the leader
+    }
+}
+----
+
+NOTE: By default, an instance that stops leading exits so that it gets restarted as a stand-by replica.
+This behavior can be changed using `withExitOnStopLeading(false)` on the builder.
