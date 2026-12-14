@@ -14,7 +14,7 @@
   <properties>
     <quarkus.version>4.0.1</quarkus.version>
     <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
-    <java-operator-sdk.version>5.7.0</java-operator-sdk.version>
+    <java-operator-sdk.version>5.7.1</java-operator-sdk.version>
     <io.quarkiverse.helm.version>2.0.0</io.quarkiverse.helm.version>
   </properties>
   <scm>
