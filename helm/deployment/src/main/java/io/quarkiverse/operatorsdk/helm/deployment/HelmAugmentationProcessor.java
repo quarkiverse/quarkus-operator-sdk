@@ -18,6 +18,7 @@ import io.quarkiverse.helm.spi.AdditionalHelmTemplateBuildItem.ReplacedResource;
 import io.quarkiverse.operatorsdk.common.ConfigurationUtils;
 import io.quarkiverse.operatorsdk.deployment.ControllerConfigurationsBuildItem;
 import io.quarkiverse.operatorsdk.deployment.GeneratedCRDInfoBuildItem;
+import io.quarkiverse.operatorsdk.deployment.OperatorServiceAccountBuildItem;
 import io.quarkiverse.operatorsdk.deployment.RoleBindings;
 import io.quarkiverse.operatorsdk.runtime.BuildTimeOperatorConfiguration;
 import io.quarkus.deployment.annotations.BuildProducer;
@@ -50,15 +51,20 @@ public class HelmAugmentationProcessor {
             BuildTimeOperatorConfiguration operatorConfiguration,
             GeneratedCRDInfoBuildItem generatedCRDInfoBuildItem,
             HelmChartConfig helmChartConfig,
+            OperatorServiceAccountBuildItem operatorServiceAccount,
             List<KubernetesClusterRoleBindingBuildItem> clusterRoleBindingBuildItems,
             BuildProducer<AdditionalHelmTemplateBuildItem> additionalHelmTemplateBuildItemBuildProducer,
             BuildProducer<AdditionalHelmCRDBuildItem> additionalHelmCRDBuildItemBuildProducer) {
+        // the bindings must target the ServiceAccount the operator actually runs with, which is not necessarily named
+        // after the chart (e.g. when `quarkus.helm.name` is set), using the same logic as for the plain manifests (#1442)
+        final var serviceAccountName = operatorServiceAccount.getName();
         controllerConfigurations.getControllerConfigs().values().forEach(cc -> {
             final var name = cc.getName().replaceAll("\\s+", "-");
             String res = Qute.fmt(parseTemplateFile(CRD_ROLE_BINDING_TEMPLATE_PATH),
                     Map.of("reconciler-name", name, "reconciler-name-config-name",
                             ConfigurationUtils.getNamespacesPropertyName(name, true),
-                            "values-root-alias", helmChartConfig.valuesRootAlias()));
+                            "values-root-alias", helmChartConfig.valuesRootAlias(),
+                            "service-account-name", serviceAccountName));
             String rbName = name + "-crd-role-binding";
             // the base RoleBinding/ClusterRoleBinding are named from the raw (unsanitized) reconciler name
             String rawName = cc.getName();
@@ -73,7 +79,9 @@ public class HelmAugmentationProcessor {
 
         if (operatorConfiguration.crd().validate()) {
             additionalHelmTemplateBuildItemBuildProducer.produce(new AdditionalHelmTemplateBuildItem(
-                    "validating-clusterrolebinding.yaml", parseTemplateFile(VALIDATING_CLUSTER_ROLE_BINDING_PATH).getBytes(),
+                    "validating-clusterrolebinding.yaml",
+                    Qute.fmt(parseTemplateFile(VALIDATING_CLUSTER_ROLE_BINDING_PATH),
+                            Map.of("service-account-name", serviceAccountName)).getBytes(),
                     "kubernetes"));
         }
 
