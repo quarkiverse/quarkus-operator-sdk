@@ -129,7 +129,8 @@ public class ClassUtils {
             }
             ClassInfo superClass = index.getClassByName(superTypeName);
             if (superClass == null) {
-                throw new IllegalStateException("The class " + superTypeName + " is not inside the Jandex index");
+                throw new IllegalStateException("The class " + superTypeName
+                        + " is not inside the Jandex index. If this class comes from a dependency, index that dependency using the quarkus.index-dependency properties or by providing a Jandex index for it. See https://docs.quarkiverse.io/quarkus-operator-sdk/dev/jandex-indexing.html for more details.");
             } else {
                 return isImplementationOf(index, superClass, targetInterface);
             }
