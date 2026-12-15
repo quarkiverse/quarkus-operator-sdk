@@ -1,0 +1,131 @@
+= Indexing classes with Jandex
+
+include::./includes/attributes.adoc[]
+
+QOSDK moves as much work as possible to build time: reconcilers and dependent resources are discovered, their configuration is resolved, CRDs and RBAC manifests are generated, and classes are registered for reflection while your operator is being built.
+To do so without loading your classes, the extension, like the rest of Quarkus, relies on https://smallrye.io/jandex/[Jandex], which provides an index of the classes of your application along with their annotations, type hierarchy and generic type parameters.
+
+The consequence is that QOSDK can only introspect classes that are part of that index.
+This is transparent most of the time but, in some cases, you need to tell Quarkus to index additional classes.
+
+== What is indexed by default
+
+The index QOSDK uses contains:
+
+- the classes of your application module
+- the dependencies that provide their own Jandex index (a `META-INF/jandex.idx` file) or a `META-INF/beans.xml` file
+- the dependencies that Quarkus extensions explicitly request to be indexed.
+QOSDK does so for the Java Operator SDK itself, and the Fabric8 Kubernetes and OpenShift models ship with their own index
+
+Any other dependency is *not* indexed, even though its classes are on the classpath and your code compiles without problem.
+This is typically the case of:
+
+- third-party libraries providing the Java model of the custom resources of another project that do not ship a Jandex index (for example, the Strimzi `io.strimzi:api` artifact)
+- other modules of your own multi-module project, for example a module shared between your operator and its clients, containing your custom resource classes
+
+== When indexing is required
+
+The classes QOSDK needs to find in the index are:
+
+- the reconcilers and dependent resources themselves
+- the resource types they are parameterized with, i.e. `P` in `Reconciler<P>` and `R` in `DependentResource<R, P>`
+- all the superclasses of these resource types
+- the classes referenced by the configuration annotations, such as the dependent resources and conditions declared using `@Workflow` and `@Dependent`
+
+If one of these classes comes from a dependency that is not indexed, you need to get that dependency indexed as explained in <<how-to-index>>.
+
+== Symptoms
+
+The build fails with one of the following errors when a required class is missing from the index:
+
+[source,shell]
+----
+java.lang.IllegalStateException: 'io.strimzi.api.kafka.model.topic.KafkaTopic' has not been found in the Jandex index so it cannot be introspected. <1>
+java.lang.IllegalStateException: The class com.example.model.BaseResource is not inside the Jandex index <2>
+java.lang.IllegalStateException: com.example.MyCondition class was not found in Jandex index. <3>
+----
+
+<1> The resource type associated with a reconciler or a dependent resource is not indexed
+<2> A superclass of such a resource type is not indexed
+<3> A class referenced by a configuration annotation is not indexed
+
+Things are less obvious when the missing class is a `Reconciler` implementation: since QOSDK looks for reconcilers in the index, a reconciler that is not indexed is simply not discovered.
+The build succeeds, but that reconciler is not registered with the operator.
+If none of your reconcilers are indexed, the following warning is logged when the operator starts:
+
+[source,shell]
+----
+No Reconciler implementation was found so the Operator was not started.
+----
+
+NOTE: Quarkus might also log an `Unable to properly register the hierarchy of the following classes for reflection as they are not in the Jandex index` warning during the build.
+This warning is issued by Quarkus itself, not QOSDK, and does not prevent your operator from being built.
+It only matters if you build a native executable and the listed classes need to be accessed reflectively, typically because they are serialized.
+
+[[how-to-index]]
+== How to index a dependency
+
+=== Dependencies you do not control
+
+Use the `quarkus.index-dependency` configuration properties in your `application.properties` to ask Quarkus to index the dependency when your operator is built:
+
+[source,properties]
+----
+quarkus.index-dependency.strimzi-api.group-id=io.strimzi
+quarkus.index-dependency.strimzi-api.artifact-id=api
+----
+
+`strimzi-api` is an arbitrary name used to group the properties related to a given dependency.
+The `artifact-id` property is optional: all the dependencies with the specified `group-id` are indexed if it is omitted.
+A `classifier` property is also available, should you need it.
+
+[IMPORTANT]
+====
+These properties are read at build time, so they must be visible to the Quarkus build.
+In particular, check that your `application.properties` file actually ends up in your application: redefining the `<resources>` section of your `pom.xml` without listing `src/main/resources` again silently excludes it from the build, in which case the properties are ignored.
+====
+
+=== Modules you control
+
+For the modules of your own project, it is preferable to generate the index when the module is built, so that the applications using it do not need any specific configuration.
+You can either:
+
+- add the Jandex Maven plugin to the build of the module:
++
+[source,xml]
+----
+<build>
+  <plugins>
+    <plugin>
+      <groupId>io.smallrye</groupId>
+      <artifactId>jandex-maven-plugin</artifactId>
+      <version>${jandex.version}</version>
+      <executions>
+        <execution>
+          <id>make-index</id>
+          <goals>
+            <goal>jandex</goal>
+          </goals>
+        </execution>
+      </executions>
+    </plugin>
+  </plugins>
+</build>
+----
++
+Gradle users can use the `org.kordamp.gradle.jandex` plugin instead.
+- or add an empty `META-INF/beans.xml` file to the `src/main/resources` directory of the module
+
+See the https://quarkus.io/guides/cdi-reference#bean_discovery[Quarkus CDI reference guide] for more details on these options.
+
+== In tests
+
+Tests of extensions or of build-time behavior written using `QuarkusExtensionTest` only index the classes that are explicitly added to the test application.
+If you see one of the above errors in such a test, add the missing class to the application root when setting up the test:
+
+[source,java]
+----
+@RegisterExtension
+static QuarkusExtensionTest config = new QuarkusExtensionTest()
+        .withApplicationRoot(jar -> jar.addClasses(MyReconciler.class, MyCustomResource.class));
+----

@@ -43,7 +43,7 @@ public class ResourceAssociatedAugmentedClassInfo extends SelectiveAugmentedClas
         final var primaryCI = context.indexView().getClassByName(primaryTypeDN);
         if (primaryCI == null) {
             throw new IllegalStateException("'" + primaryTypeDN
-                    + "' has not been found in the Jandex index so it cannot be introspected. Please index your classes with Jandex.");
+                    + "' has not been found in the Jandex index so it cannot be introspected. If this class comes from a dependency, index that dependency using the quarkus.index-dependency properties or by providing a Jandex index for it. See https://docs.quarkiverse.io/quarkus-operator-sdk/dev/jandex-indexing.html for more details.");
         }
 
         resourceInfo = ReconciledAugmentedClassInfo.createFor(this, primaryCI, reconcilerName, context);
