@@ -37,13 +37,33 @@ public class RBACAugmentationStep {
         }
     }
 
+    /**
+     * Resolves the operator's ServiceAccount from the effective ServiceAccount computed by the Quarkus Kubernetes extension,
+     * falling back to the name (and namespace) of the application's Kubernetes resources if none is available. This is not
+     * conditioned on RBAC generation being enabled since other extensions (e.g. Helm) also need this information.
+     */
+    @BuildStep
+    OperatorServiceAccountBuildItem resolveOperatorServiceAccount(KubernetesConfig kubernetesConfig,
+            ApplicationInfoBuildItem applicationInfo,
+            List<KubernetesEffectiveServiceAccountBuildItem> effectiveServiceAccounts) {
+        final var potentialSAs = Targetable.filteredByTarget(effectiveServiceAccounts, Constants.KUBERNETES).toList();
+        if (potentialSAs.isEmpty()) {
+            return new OperatorServiceAccountBuildItem(ResourceNameUtil.getResourceName(kubernetesConfig, applicationInfo),
+                    kubernetesConfig.namespace().orElse(null));
+        }
+        if (potentialSAs.size() > 1) {
+            throw new IllegalStateException(
+                    "More than one effective service account found for application " + applicationInfo.getName());
+        }
+        final var serviceAccount = potentialSAs.get(0);
+        return new OperatorServiceAccountBuildItem(serviceAccount.getServiceAccountName(), serviceAccount.getNamespace());
+    }
+
     @BuildStep(onlyIf = IsRBACEnabled.class)
     @Produce(ArtifactResultBuildItem.class)
     void augmentRBACForResources(BuildTimeOperatorConfiguration buildTimeConfiguration,
             ControllerConfigurationsBuildItem configurations,
-            KubernetesConfig kubernetesConfig,
-            ApplicationInfoBuildItem applicationInfo,
-            List<KubernetesEffectiveServiceAccountBuildItem> effectiveServiceAccounts,
+            OperatorServiceAccountBuildItem serviceAccount,
             BuildProducer<KubernetesClusterRoleBuildItem> clusterRolesProducer,
             BuildProducer<KubernetesRoleBindingBuildItem> roleBindingsProducer,
             BuildProducer<KubernetesClusterRoleBindingBuildItem> clusterRoleBindingsProducer) {
@@ -52,21 +72,8 @@ public class RBACAugmentationStep {
         ClusterRoles.createClusterRoles(configs, buildTimeConfiguration.crd().validate())
                 .forEach(clusterRole -> clusterRolesProducer.produce(clusterRoleBuildItemFrom(clusterRole)));
 
-        final String serviceAccountName;
-        final String serviceAccountNamespace;
-        final var potentialSAs = Targetable.filteredByTarget(effectiveServiceAccounts, Constants.KUBERNETES).toList();
-        if (potentialSAs.isEmpty()) {
-            serviceAccountName = ResourceNameUtil.getResourceName(kubernetesConfig, applicationInfo);
-            serviceAccountNamespace = kubernetesConfig.namespace().orElse(null);
-        } else {
-            if (potentialSAs.size() > 1) {
-                throw new IllegalStateException(
-                        "More than one effective service account found for application " + applicationInfo.getName());
-            }
-            final var serviceAccount = potentialSAs.get(0);
-            serviceAccountName = serviceAccount.getServiceAccountName();
-            serviceAccountNamespace = serviceAccount.getNamespace();
-        }
+        final String serviceAccountName = serviceAccount.getName();
+        final String serviceAccountNamespace = serviceAccount.getNamespace();
         RoleBindings
                 .createRoleBindings(configs, buildTimeConfiguration, serviceAccountName, serviceAccountNamespace)
                 .forEach(binding -> roleBindingsProducer.produce(roleBindingItemFor(binding)));
